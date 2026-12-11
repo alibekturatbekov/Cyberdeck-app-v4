@@ -1,0 +1,42 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build debug APK
+        run: |
+          SET=$(find . -name settings.gradle.kts -not -path "*/node_modules/*" | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          DIR=$(dirname "$SET")
+          echo "Project dir: $DIR"
+          cd "$DIR"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Show built APK
+        run: find . -name "*.apk" -print
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CyberdeckBridge-apk
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
+      - name: Publish APK to Releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          APK=$(find . -path "*build/outputs/apk/debug/*.apk" | head -1)
+          cp "$APK" CyberdeckBridge.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest CyberdeckBridge.apk --title "Cyberdeck Bridge — последняя сборка" --notes "Скачайте CyberdeckBridge.apk и установите на телефон. Собрано автоматически из коммита ${GITHUB_SHA::7}." --target "$GITHUB_SHA"
